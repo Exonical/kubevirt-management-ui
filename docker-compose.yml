@@ -1,0 +1,36 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8888:8000"
+    environment:
+      - LOG_LEVEL=DEBUG
+      - CORS_ORIGINS=http://localhost:3333,http://localhost:5173
+      - AUTH_TYPE=none
+      - K8S_IN_CLUSTER=false
+    volumes:
+      - ${KUBECONFIG:-~/.kube/config}:/app/kubeconfig:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8000/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: development
+    ports:
+      - "3333:3000"
+    environment:
+      - VITE_API_URL=http://localhost:8888
+    command: npm run dev -- --host 0.0.0.0 --port 3000
+    depends_on:
+      - backend
+
+networks:
+  default:
+    driver: bridge
