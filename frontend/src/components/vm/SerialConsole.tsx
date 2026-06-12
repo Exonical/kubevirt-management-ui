@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { Terminal } from 'xterm';
-import { FitAddon } from '@xterm/addon-fit';
-import { WebLinksAddon } from '@xterm/addon-web-links';
-import 'xterm/css/xterm.css';
+import { init, Terminal } from 'ghostty-web';
+import { FitAddon } from 'ghostty-web';
 import { Loader2, Terminal as TerminalIcon, AlertTriangle, Maximize2, Minimize2 } from 'lucide-react';
 
 interface SerialConsoleProps {
@@ -10,6 +8,9 @@ interface SerialConsoleProps {
   vmName: string;
   isRunning: boolean;
 }
+
+// Initialize ghostty-web WASM once at module level
+const ghosttyReady = init();
 
 export function SerialConsole({ namespace, vmName, isRunning }: SerialConsoleProps) {
   const terminalRef = useRef<HTMLDivElement>(null);
@@ -22,7 +23,7 @@ export function SerialConsole({ namespace, vmName, isRunning }: SerialConsolePro
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  const connect = useCallback(() => {
+  const connect = useCallback(async () => {
     if (!terminalRef.current || !isRunning) return;
 
     // Close existing connection
@@ -33,6 +34,9 @@ export function SerialConsole({ namespace, vmName, isRunning }: SerialConsolePro
 
     setStatus('connecting');
     setErrorMessage('');
+
+    // Wait for WASM to be ready
+    await ghosttyReady;
 
     // Initialize terminal if not exists
     if (!terminalInstance.current) {
@@ -67,9 +71,8 @@ export function SerialConsole({ namespace, vmName, isRunning }: SerialConsolePro
 
       fitAddon.current = new FitAddon();
       term.loadAddon(fitAddon.current);
-      term.loadAddon(new WebLinksAddon());
 
-      term.open(terminalRef.current);
+      await term.open(terminalRef.current);
       fitAddon.current.fit();
 
       terminalInstance.current = term;
@@ -84,7 +87,7 @@ export function SerialConsole({ namespace, vmName, isRunning }: SerialConsolePro
 
     // Connect WebSocket
     const ws = new WebSocket(wsUrl);
-    ws.binaryType = 'arraybuffer'; // Use arraybuffer for better UTF-8 handling
+    ws.binaryType = 'arraybuffer';
     wsRef.current = ws;
 
     ws.onopen = () => {
@@ -97,7 +100,6 @@ export function SerialConsole({ namespace, vmName, isRunning }: SerialConsolePro
     ws.onmessage = (event) => {
       if (terminalInstance.current) {
         if (event.data instanceof Blob) {
-          // Read blob as UTF-8 text
           const reader = new FileReader();
           reader.onload = () => {
             if (typeof reader.result === 'string') {
@@ -106,7 +108,6 @@ export function SerialConsole({ namespace, vmName, isRunning }: SerialConsolePro
           };
           reader.readAsText(event.data, 'UTF-8');
         } else if (event.data instanceof ArrayBuffer) {
-          // Decode ArrayBuffer as UTF-8
           const decoder = new TextDecoder('utf-8');
           terminalInstance.current.write(decoder.decode(event.data));
         } else {
@@ -177,7 +178,6 @@ export function SerialConsole({ namespace, vmName, isRunning }: SerialConsolePro
   useEffect(() => {
     const handleFullscreenChange = () => {
       setIsFullscreen(!!document.fullscreenElement);
-      // Refit terminal after fullscreen change
       setTimeout(() => {
         if (fitAddon.current) {
           fitAddon.current.fit();
